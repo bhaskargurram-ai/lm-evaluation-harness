@@ -1,6 +1,7 @@
 import dataclasses
 from typing import Dict, Optional, Union
 
+from lm_eval.api.metrics import flat_mean
 from lm_eval.tasks.ifeval import instructions_registry
 
 
@@ -128,7 +129,6 @@ def process_results(doc, results):
     }
 
 
-def agg_inst_level_acc(items):
-    flat_items = [item for sublist in items for item in sublist]
-    inst_level_acc = sum(flat_items) / len(flat_items)
-    return inst_level_acc
+# Pools every instruction across prompts. Uses the shared function so that its
+# stderr (with prompts, not instructions, as the sampling unit) is reported.
+agg_inst_level_acc = flat_mean

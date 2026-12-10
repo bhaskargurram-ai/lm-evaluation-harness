@@ -348,6 +348,32 @@ def mean_stderr(arr):
     return sample_stddev(arr) / math.sqrt(len(arr))
 
 
+def weighted_mean_stderr(items):
+    # Delta-method (ratio estimator) stderr of sum(a) / sum(b), with each (a, b)
+    # pair as one sample: Var ~= sum((a_i - R * b_i) ** 2) / (n * (n - 1) * mean(b) ** 2).
+    # Equal to mean_stderr(a) when every b_i is 1.
+    a, b = zip(*items, strict=True)
+    n = len(a)
+    ratio = sum(a) / sum(b)
+    var = sum((x - ratio * y) ** 2 for x, y in zip(a, b, strict=True)) / (n * (n - 1))
+    return math.sqrt(var) / (sum(b) / n)
+
+
+def weighted_perplexity_stderr(items):
+    # exp(-R) has stderr exp(-R) * se(R) by the delta method
+    return weighted_perplexity(items) * weighted_mean_stderr(items)
+
+
+def bits_per_byte_stderr(items):
+    return weighted_mean_stderr(items) / math.log(2)
+
+
+def flat_mean_stderr(items):
+    # Documents, not the values inside them, are the sampling unit, so values
+    # from the same document are not treated as independent.
+    return weighted_mean_stderr([(sum(x), len(x)) for x in items])
+
+
 @register_metric(
     metric="bypass",
     higher_is_better=True,
@@ -475,6 +501,12 @@ def weighted_mean(items):
     return sum(a) / sum(b)
 
 
+def flat_mean(items):
+    # Mean over every value in a list of per-document lists (e.g. IFEval
+    # instruction-level accuracy), i.e. sum(sum(x)) / sum(len(x)).
+    return weighted_mean([(sum(x), len(x)) for x in items])
+
+
 def is_non_str_iterable(obj):
     return isinstance(obj, Iterable) and not isinstance(obj, str)
 
@@ -599,7 +631,8 @@ def stderr_for_metric(
 
     * If `bootstrap_iters > 1` and the metric is in the pre-approved
       bootstrappable list, use `bootstrap_stderr` with that many draws.
-    * If the metric has a closed-form SE (e.g. `mean`, `acc_all`), use it.
+    * If the metric has a closed-form SE (e.g. `mean`, `acc_all`,
+      `bits_per_byte`), use it.
     * Otherwise, return `None`.
     """
 
@@ -622,7 +655,13 @@ def stderr_for_metric(
     if bootstrap_iters > 1 and metric in bootstrappable:
         return lambda x: bootstrap_stderr(metric, x, iters=bootstrap_iters)
 
-    stderr = {mean: mean_stderr, acc_all: acc_all_stderr}
+    stderr = {
+        mean: mean_stderr,
+        acc_all: acc_all_stderr,
+        weighted_perplexity: weighted_perplexity_stderr,
+        bits_per_byte: bits_per_byte_stderr,
+        flat_mean: flat_mean_stderr,
+    }
 
     return stderr.get(metric, None)
 

@@ -1,5 +1,7 @@
 import unittest.mock as mock
 
+import pytest
+
 from lm_eval.api.metrics import _bootstrap_internal_no_mp, mean
 from lm_eval.api.task import ConfigurableTask
 from lm_eval.config.task import TaskConfig
@@ -272,6 +274,90 @@ def test_chrfpp_perfect_match():
 
     items = [("the cat sat on the mat", "the cat sat on the mat")]
     assert chrfpp(items) == 100.0
+
+
+# Per-document (loglikelihood, num_bytes) pairs, as wikitext's process_results
+# returns them for bits_per_byte / byte_perplexity.
+RATIO_ITEMS = [
+    (-1520.3, 2050),
+    (-980.7, 1400),
+    (-2210.4, 2900),
+    (-640.2, 1010),
+    (-1805.9, 2380),
+    (-1190.0, 1720),
+]
+
+
+def test_weighted_mean_stderr_matches_mean_stderr_for_unit_weights():
+    from lm_eval.api.metrics import mean_stderr, weighted_mean_stderr
+
+    values = [x for x, _ in RATIO_ITEMS]
+    assert weighted_mean_stderr([(x, 1) for x in values]) == pytest.approx(
+        mean_stderr(values), rel=1e-12
+    )
+
+
+def test_bits_per_byte_and_weighted_perplexity_have_stderr():
+    """bits_per_byte and byte/word perplexity used to report stderr "N/A".
+
+    Reference: statsmodels
+    WLS(ll / bytes, ones, weights=bytes).fit(cov_type="HC1").bse[0] = 0.016601833754430403,
+    the delta-method stderr of R = sum(ll) / sum(bytes). bits_per_byte = -R / ln 2
+    and weighted_perplexity = exp(-R), so their stderrs are se / ln 2 and exp(-R) * se.
+    """
+    from lm_eval.api.metrics import (
+        bits_per_byte,
+        stderr_for_metric,
+        weighted_perplexity,
+    )
+
+    bpb_stderr = stderr_for_metric(bits_per_byte, bootstrap_iters=100000)
+    ppl_stderr = stderr_for_metric(weighted_perplexity, bootstrap_iters=100000)
+    assert bpb_stderr is not None
+    assert ppl_stderr is not None
+    assert bits_per_byte(RATIO_ITEMS) == pytest.approx(1.0508635998098275)
+    assert bpb_stderr(RATIO_ITEMS) == pytest.approx(0.023951383227179743, rel=1e-9)
+    assert weighted_perplexity(RATIO_ITEMS) == pytest.approx(2.071769641555662)
+    assert ppl_stderr(RATIO_ITEMS) == pytest.approx(0.03439517516658297, rel=1e-9)
+
+
+def test_flat_mean_stderr_clusters_by_document():
+    """IFEval instruction-level accuracy pools instructions across prompts.
+
+    Reference: statsmodels OLS(followed, ones).fit(cov_type="cluster",
+    cov_kwds={"groups": prompt_id}).bse[0] = 0.18628279922196941. Treating the
+    17 instructions as independent would give 0.1230.
+    """
+    from lm_eval.api.metrics import flat_mean, stderr_for_metric
+
+    items = [
+        [True, True, True],
+        [False, False, False],
+        [True, True],
+        [False, False],
+        [True],
+        [True, True, True],
+        [False],
+        [True, False],
+    ]
+    stderr_fn = stderr_for_metric(flat_mean, bootstrap_iters=100000)
+    assert stderr_fn is not None
+    assert flat_mean(items) == pytest.approx(10 / 17)
+    assert stderr_fn(items) == pytest.approx(0.18628279922196941, rel=1e-9)
+
+
+@pytest.mark.parametrize(
+    "module",
+    ["lm_eval.tasks.ifeval.utils", "lm_eval.tasks.leaderboard.ifeval.utils"],
+)
+def test_ifeval_inst_level_acc_has_stderr(module):
+    from lm_eval.api.metrics import stderr_for_metric
+
+    # skipped when the task's optional dependencies are not installed
+    agg = pytest.importorskip(module).agg_inst_level_acc
+    items = [[True, False], [True], [False, False, True]]
+    assert agg(items) == pytest.approx(3 / 6)
+    assert stderr_for_metric(agg, bootstrap_iters=100000) is not None
 
 
 if __name__ == "__main__":

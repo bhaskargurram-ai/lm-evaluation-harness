@@ -12,14 +12,25 @@ from lm_eval.tasks.arab_culture.prompts import (
 )
 
 
-### get the conutry variable from environment
+def _env_flag(name, default):
+    """Read a boolean flag from the environment; an unset or empty variable gives ``default``."""
+    value = os.getenv(name, "").strip().lower()
+    if not value:
+        return default
+    if value in ("true", "1", "yes", "on"):
+        return True
+    if value in ("false", "0", "no", "off"):
+        return False
+    raise ValueError(f"{name}={os.getenv(name)!r} is not a boolean, use True or False")
 
-### Set this to one to add the country and region information to the prompt
-COUNTRY = True if os.getenv("COUNTRY", True) == "True" else False
-### Set this to one to add the region information to the prompt
-REGION = True if os.getenv("REGION", True) == "True" else False
-### Set this to change between Arabic and English for the answer keys and the choices keys
-ARABIC = True if os.getenv("ARABIC", True) == "True" else False
+
+### The defaults match the main results of the paper: English prompt with region and country context
+### Set this to False to drop the country information from the prompt
+COUNTRY = _env_flag("COUNTRY", True)
+### Set this to False to drop the region information from the prompt (needs COUNTRY=False too)
+REGION = _env_flag("REGION", True)
+### Set this to True to use the Arabic prompt and Arabic answer keys and choices keys
+ARABIC = _env_flag("ARABIC", False)
 ### Get the model name
 MODEL_NAME = os.getenv("MODEL_NAME")
 ## Uncomment this to check if the environment variables are set correctly

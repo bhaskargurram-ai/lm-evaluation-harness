@@ -62,9 +62,15 @@ COUNTRY=True
 REGION=True
 ```
 
-**Please add these flags add environment variables.**
+**Please add these flags add environment variables.** If they are not set, the region and country information is added (`COUNTRY=True`, `REGION=True`).
 
 
 * We also allow for prompting in English, which we found to acheive higher results on most of the evaluated models (please refer to our paper).
 
-* To change the language of the prompt, Define the `ARABIC` environment variable.
+* To change the language of the prompt, Define the `ARABIC` environment variable. If it is not set, the English prompt is used (`ARABIC=False`), as in the main results of the paper.
+
+The flags accept `True`/`False` in any case (also `1`/`0`, `yes`/`no`); any other value raises an error.
+
+### Changelog
+
+- \[Dec 10, 2026\] (Issue #4799) Version 0.0 -> 1.0: unset `COUNTRY`/`REGION`/`ARABIC` variables were always read as False, so the default prompt had no location context. The defaults are now English with region and country information.
